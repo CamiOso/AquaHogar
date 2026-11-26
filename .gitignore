@@ -1,0 +1,58 @@
+# Configuración de WiFi (nunca subir)
+config.h.local
+*.secret
+credentials.txt
+wifi_config.txt
+
+# Base de datos
+datos.sqlite
+*.db
+
+# Node modules (si usas algo con npm)
+node_modules/
+package-lock.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+*.egg-info/
+dist/
+build/
+.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Compilación Arduino
+.pio/
+*.o
+*.a
+
+# Archivos grandes (opcional)
+*.zip
+*.tar.gz
+videos/raw/
+
+# Claves de API (Vercel, ThingSpeak)
+.env.local
+.env.*.local
+vercel.json.backup
+
+# Logs
+*.log
+debug.log
+npm-debug.log*
