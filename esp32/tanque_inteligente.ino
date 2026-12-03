@@ -53,6 +53,13 @@ const bool BLOQUEAR_SIN_SONIDO = false;
 // Rele: true si la bomba prende con HIGH, false si prende con LOW
 const bool RELE_ACTIVO_HIGH = true;
 
+// PROTECCIÓN RELÉ: evita cambios muy rápidos que lo dañen
+const unsigned long DEBOUNCE_RELE = 500;  // ms mínimo entre cambios
+unsigned long ultimoCambioRele = 0;
+
+// TIMEOUT BOMBA: evita que funcione más de 5 minutos sin parar
+const unsigned long TIMEOUT_BOMBA = 300000;  // 5 minutos en ms
+
 // Arranque suave: la bomba espera a que el servo y el motor se queden quietos.
 // Evita el pico de corriente que reinicia el ESP32 (brownout).
 const unsigned long ESPERA_ANTES_BOMBA = 1500;   // ms sin mover nada antes de prender
@@ -143,16 +150,44 @@ float medirNivel() {
 }
 
 void ponerBomba(bool on) {
+  unsigned long ahora = millis();
+
+  // PROTECCIÓN: No permitir cambios muy rápidos (debounce)
+  if (on != bombaOn && ahora - ultimoCambioRele < DEBOUNCE_RELE) {
+    return;  // Ignora cambio muy rápido
+  }
+
+  // PROTECCIÓN: Timeout máximo (si lleva > 5 min, apaga por seguridad)
+  if (on && ahora - inicioBomba > TIMEOUT_BOMBA) {
+    Serial.println("TIMEOUT: Bomba lleva > 5 min, apagando por seguridad");
+    on = false;
+  }
+
   if (on && !bombaOn) {
-    inicioBomba = millis();
-    ultimoSonido = millis();
+    inicioBomba = ahora;
+    ultimoSonido = ahora;
+    Serial.println("BOMBA: Encendiendo");
   }
   if (!on && bombaOn) {
-    ultimoApagadoBomba = millis();
+    ultimoApagadoBomba = ahora;
+    Serial.println("BOMBA: Apagando");
   }
+
+  // Solo cambia si realmente hay cambio
+  if (on == bombaOn) return;
+
   bombaOn = on;
-  bool nivelPin = on ? RELE_ACTIVO_HIGH : !RELE_ACTIVO_HIGH;
-  digitalWrite(PIN_RELE, nivelPin ? HIGH : LOW);
+  ultimoCambioRele = ahora;
+
+  // LÓGICA CORRECTA del relé
+  bool pinValue = (on == RELE_ACTIVO_HIGH) ? HIGH : LOW;
+  digitalWrite(PIN_RELE, pinValue);
+
+  Serial.print("RELÉ: ");
+  Serial.print(on ? "ENCENDIDO" : "APAGADO");
+  Serial.print(" (PIN_RELE=");
+  Serial.print(pinValue ? "HIGH" : "LOW");
+  Serial.println(")");
 }
 
 void semaforo(bool r, bool a, bool v) {
@@ -384,12 +419,24 @@ void loop() {
   bool quietoMotor = (ahora - ultimaActividadMotor > ESPERA_ANTES_BOMBA);
   bool descansoOk = (ahora - ultimoApagadoBomba > PAUSA_TRAS_APAGAR);
 
+  // LÓGICA DE CONTROL CON PROTECCIONES
   if (valvulaCerrada || fallaSuministro || errorSensor) {
+    // EMERGENCIA: Cierra válvula y apaga bomba inmediatamente
     ponerBomba(false);
-  } else if (!bombaOn && nivel < NIVEL_MINIMO && quietoServo && quietoMotor && descansoOk) {
+  }
+  else if (bombaOn && nivel >= nivelMaximo) {
+    // Tanque lleno: Apaga la bomba
+    ponerBomba(false);
+  }
+  else if (!bombaOn && nivel < NIVEL_MINIMO && quietoServo && quietoMotor && descansoOk) {
+    // Tanque bajo y todo quieto: Prende la bomba (con protección de debounce)
     ponerBomba(true);
-  } else if (bombaOn && nivel >= nivelMaximo) {
-    ponerBomba(false);
+  }
+
+  // Si la bomba está prendida pero no sube nivel en 2 minutos = problema
+  if (bombaOn && ahora - inicioBomba > 120000 && nivel < 10) {
+    Serial.println("ADVERTENCIA: Bomba prendida pero nivel sigue bajo. Revisá manguera/bomba");
+    ponerBomba(false);  // Apaga por seguridad
   }
 
   // El servo muestra la posicion de la valvula
