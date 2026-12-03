@@ -1,71 +1,51 @@
-// =====================================================
-//  TANQUE DE AGUA INTELIGENTE - ESP32
-//  Curso de Automatizacion y Control de Procesos
-//  Los datos se guardan en ThingSpeak (base de datos en la nube)
-// =====================================================
+// TANQUE DE AGUA INTELIGENTE - ESP32
+// Curso de Automatizacion y Control de Procesos
 
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ESP32Servo.h>
 #include <Stepper.h>
 
-// ---------------- CONFIGURACION (cambia aqui) ----------------
-
-// Sensor de temperatura DS18B20 (ya conectado en D33)
+// ===== CONFIGURACION =====
 #define USAR_TEMPERATURA 1
 
-// Internet (ThingSpeak): hotspot del celular
 const char* WIFI_NOMBRE    = "QaQs";
 const char* WIFI_CLAVE     = "VCSiuG1T@12345678";
-const char* THINGSPEAK_KEY = "9USO9TH7V9YKSEZS";   // Write API Key del canal
+const char* THINGSPEAK_KEY = "9USO9TH7V9YKSEZS";
 
-// Si prefieres compartir el Internet del PC por USB (USB Tethering),
-// el ESP32 tambien conecta a esas redes usando la misma clave del hotspot.
 const char* USB_NOMBRE     = "QaQs";
 const char* USB_CLAVE      = "VCSiuG1T@12345678";
 
-// Distancias del sensor ultrasonico (medidas en tu tanque)
-float DIST_VACIO = 15.0;   // cm con el tanque vacio
-float DIST_LLENO = 5.0;    // cm con el tanque lleno
+float DIST_VACIO = 15.0;
+float DIST_LLENO = 5.0;
 
-// Reglas del control
-const int NIVEL_MINIMO = 20;              // % en que se prende la bomba
-const int UMBRAL_FUGA  = 500;             // valor del sensor de agua = fuga
-const unsigned long TIEMPO_LLENADO    = 20000;  // ms de margen inicial sin revisar sonido
-const unsigned long TIEMPO_SIN_SONIDO = 25000;  // ms de bomba sin sonido = falla
-const unsigned long ESPERA_REINTENTO  = 15000;  // ms de espera antes de reintentar
-const float TEMP_ALTA  = 35.0;            // grados C para alerta
+const int NIVEL_MINIMO = 20;
+const int UMBRAL_FUGA  = 500;
+const unsigned long TIEMPO_LLENADO    = 20000;
+const unsigned long TIEMPO_SIN_SONIDO = 25000;
+const unsigned long ESPERA_REINTENTO  = 15000;
+const float TEMP_ALTA  = 35.0;
 
-// Servo: valvula simulada
 const int SERVO_CERRADO = 170;
 const int SERVO_ABIERTO = 90;
 
-// Servidor local (opcional): envia los datos a una pagina de tu PC.
-// Pon true cuando uses el servidor_local.py y el PC este en el mismo WiFi.
-// La IP es la del PC (en Ubuntu: comando "hostname -I").
 const bool USAR_SERVIDOR_LOCAL = true;
 const char* SERVIDOR_LOCAL = "http://192.168.1.7:5000/datos";
 
-// Si el sensor de sonido no es confiable, ponlo en false:
-// la bomba ya no se bloquea por no escuchar agua (solo se reporta en la pagina).
 const bool BLOQUEAR_SIN_SONIDO = false;
-
-// Rele: true si la bomba prende con HIGH, false si prende con LOW
 const bool RELE_ACTIVO_HIGH = true;
 
-// PROTECCIÓN RELÉ: evita cambios muy rápidos que lo dañen
-const unsigned long DEBOUNCE_RELE = 500;  // ms mínimo entre cambios
+// PROTECCION RELE: evita cambios muy rapidos que lo danien
+const unsigned long DEBOUNCE_RELE = 500;
 unsigned long ultimoCambioRele = 0;
 
-// TIMEOUT BOMBA: evita que funcione más de 5 minutos sin parar
-const unsigned long TIMEOUT_BOMBA = 300000;  // 5 minutos en ms
+// TIMEOUT BOMBA: evita que funcione mas de 5 minutos sin parar
+const unsigned long TIMEOUT_BOMBA = 300000;
 
-// Arranque suave: la bomba espera a que el servo y el motor se queden quietos.
-// Evita el pico de corriente que reinicia el ESP32 (brownout).
-const unsigned long ESPERA_ANTES_BOMBA = 1500;   // ms sin mover nada antes de prender
-const unsigned long PAUSA_TRAS_APAGAR  = 4000;   // ms de descanso despues de apagar
+const unsigned long ESPERA_ANTES_BOMBA = 1500;
+const unsigned long PAUSA_TRAS_APAGAR  = 4000;
 
-// ---------------- PINES ----------------
+// ===== PINES =====
 const int PIN_TRIG    = 5;
 const int PIN_ECHO    = 18;
 const int PIN_AGUA    = 34;
@@ -79,10 +59,9 @@ const int PIN_ROJO    = 26;
 const int PIN_AMARILLO= 14;
 const int PIN_VERDE   = 16;
 
-// Motor paso a paso (aguja): IN1=19, IN2=23, IN3=4, IN4=17
 const int PINES_MOTOR[4] = {19, 23, 4, 17};
 const int PASOS_VUELTA = 2048;
-const int PASOS_ESCALA = 1024;   // media vuelta = 0% a 100%
+const int PASOS_ESCALA = 1024;
 Stepper motor(PASOS_VUELTA, 19, 4, 23, 17);
 
 #if USAR_TEMPERATURA
@@ -95,7 +74,7 @@ bool tempLista = false;
 
 Servo servo;
 
-// ---------------- VARIABLES ----------------
+// ===== VARIABLES =====
 bool bombaOn = false;
 bool fallaSuministro = false;
 unsigned long inicioBomba = 0;
@@ -107,16 +86,15 @@ unsigned long ultimoWifi = 0;
 unsigned long ultimoApagadoBomba = 0;
 unsigned long ultimaActividadMotor = 0;
 unsigned long ultimaTemp = 0;
-unsigned long ultimoErrorTemp = 0;
-bool sonidoVisto = false;
 unsigned long ultimoReintentoTemp = 0;
+bool sonidoVisto = false;
 int posAguja = 0;
 float temperatura = 0;
 int anguloServo = -1;
 unsigned long servoMovido = 0;
 bool servoConectado = false;
 
-// ---------------- FUNCIONES ----------------
+// ===== FUNCIONES =====
 float medirDistancia() {
   digitalWrite(PIN_TRIG, LOW);
   delayMicroseconds(2);
@@ -128,7 +106,6 @@ float medirDistancia() {
   return d * 0.0343 / 2;
 }
 
-// Mide 5 veces y usa la del medio, para evitar saltos
 float distanciaUltima = 0;
 
 float medirNivel() {
@@ -152,14 +129,14 @@ float medirNivel() {
 void ponerBomba(bool on) {
   unsigned long ahora = millis();
 
-  // PROTECCIÓN: No permitir cambios muy rápidos (debounce)
+  // PROTECCION: No permitir cambios muy rapidos (debounce)
   if (on != bombaOn && ahora - ultimoCambioRele < DEBOUNCE_RELE) {
-    return;  // Ignora cambio muy rápido
+    return;
   }
 
-  // PROTECCIÓN: Timeout máximo (si lleva > 5 min, apaga por seguridad)
+  // PROTECCION: Timeout maximo
   if (on && ahora - inicioBomba > TIMEOUT_BOMBA) {
-    Serial.println("TIMEOUT: Bomba lleva > 5 min, apagando por seguridad");
+    Serial.println("TIMEOUT: Bomba lleva > 5 min, apagando");
     on = false;
   }
 
@@ -173,17 +150,16 @@ void ponerBomba(bool on) {
     Serial.println("BOMBA: Apagando");
   }
 
-  // Solo cambia si realmente hay cambio
   if (on == bombaOn) return;
 
   bombaOn = on;
   ultimoCambioRele = ahora;
 
-  // LÓGICA CORRECTA del relé
+  // Logica correcta del rele
   bool pinValue = (on == RELE_ACTIVO_HIGH) ? HIGH : LOW;
   digitalWrite(PIN_RELE, pinValue);
 
-  Serial.print("RELÉ: ");
+  Serial.print("RELE: ");
   Serial.print(on ? "ENCENDIDO" : "APAGADO");
   Serial.print(" (PIN_RELE=");
   Serial.print(pinValue ? "HIGH" : "LOW");
@@ -196,7 +172,6 @@ void semaforo(bool r, bool a, bool v) {
   digitalWrite(PIN_VERDE, v);
 }
 
-// Mueve la aguja poco a poco hacia el nivel, por tandas cortas
 void moverAguja(float nivel) {
   int objetivo = (int)(nivel * PASOS_ESCALA / 100.0);
   int diferencia = objetivo - posAguja;
@@ -207,11 +182,9 @@ void moverAguja(float nivel) {
     posAguja += paso;
     ultimaActividadMotor = millis();
   }
-  // Soltar el motor para que no gaste energia mientras esta quieto
   for (int i = 0; i < 4; i++) digitalWrite(PINES_MOTOR[i], LOW);
 }
 
-// Mueve el servo solo cuando cambia, y luego lo relaja para ahorrar energia
 void moverServo(int angulo) {
   if (angulo != anguloServo) {
     if (!servoConectado) { servo.attach(PIN_SERVO); servoConectado = true; }
@@ -225,8 +198,6 @@ void moverServo(int angulo) {
   }
 }
 
-// ---------------- INTERNET ----------------
-// Se llama cada 10 s: reconecta solo si se cae el WiFi
 void revisarWiFi(bool forzar) {
   unsigned long ahora = millis();
   if (WiFi.status() == WL_CONNECTED) return;
@@ -235,11 +206,9 @@ void revisarWiFi(bool forzar) {
 
   Serial.println("WiFi caido, reconectando...");
 
-  // 1) intenta el hotspot del celular
   WiFi.begin(WIFI_NOMBRE, WIFI_CLAVE);
   for (int i = 0; i < 12 && WiFi.status() != WL_CONNECTED; i++) delay(250);
   if (WiFi.status() != WL_CONNECTED) {
-    // 2) intenta la red compartida (USB tethering u otro compartir de Internet)
     WiFi.begin(USB_NOMBRE, USB_CLAVE);
     for (int i = 0; i < 12 && WiFi.status() != WL_CONNECTED; i++) delay(250);
   }
@@ -247,7 +216,7 @@ void revisarWiFi(bool forzar) {
   if (WiFi.status() == WL_CONNECTED) {
     Serial.print("Conectado a "); Serial.print(WiFi.SSID());
     Serial.print(" IP "); Serial.println(WiFi.localIP());
-    configTime(-5 * 3600, 0, "pool.ntp.org", "time.google.com");   // hora Colombia
+    configTime(-5 * 3600, 0, "pool.ntp.org", "time.google.com");
   } else {
     Serial.println("Sin internet. Sigo controlando el tanque igual.");
   }
@@ -257,12 +226,12 @@ void enviarThingSpeak(float nivel, bool fuga, bool sonido, bool alarma) {
   if (WiFi.status() != WL_CONNECTED) return;
   HTTPClient http;
   String url = "http://api.thingspeak.com/update?api_key=" + String(THINGSPEAK_KEY);
-  url += "&field1=" + String(nivel, 1);       // Nivel %
-  url += "&field2=" + String(bombaOn ? 1 : 0);  // Bomba
-  url += "&field3=" + String(fuga ? 1 : 0);     // Fuga
-  url += "&field4=" + String(sonido ? 1 : 0);   // Agua cayendo
-  url += "&field5=" + String(temperatura, 1);   // Temperatura
-  url += "&field6=" + String(alarma ? 1 : 0);   // Alarma
+  url += "&field1=" + String(nivel, 1);
+  url += "&field2=" + String(bombaOn ? 1 : 0);
+  url += "&field3=" + String(fuga ? 1 : 0);
+  url += "&field4=" + String(sonido ? 1 : 0);
+  url += "&field5=" + String(temperatura, 1);
+  url += "&field6=" + String(alarma ? 1 : 0);
   http.begin(url);
   int codigo = http.GET();
   http.end();
@@ -302,7 +271,6 @@ void enviarLocal(float nivel, bool fuga, bool sonido, bool alarma,
   }
 }
 
-// ---------------- SETUP ----------------
 void setup() {
   Serial.begin(9600);
 
@@ -326,11 +294,10 @@ void setup() {
   sensorTemp.setWaitForConversion(false);
   sensorTemp.setCheckForConversion(false);
 
-  // Busca el sensor: si no aparece, avisa y sigue funcionando sin temperatura
   sensorTemp.requestTemperatures();
   float prueba = sensorTemp.getTempCByIndex(0);
   if (prueba == DEVICE_DISCONNECTED_C) {
-    Serial.println("DS18B20 NO detectado. Revisa: VCC a 3.3V, GND, DAT a D33, y resistencia de 4.7k entre DAT y 3.3V.");
+    Serial.println("DS18B20 NO detectado. Revisa VCC, GND, DAT y resistencia de 4.7k");
     tempLista = false;
   } else {
     tempLista = true;
@@ -338,7 +305,6 @@ void setup() {
   }
 #endif
 
-  // Prueba de luces al iniciar
   semaforo(1, 0, 0); delay(300);
   semaforo(0, 1, 0); delay(300);
   semaforo(0, 0, 1); delay(300);
@@ -354,7 +320,6 @@ void setup() {
   Serial.println("Sistema listo. La aguja debe estar en 0% al encender.");
 }
 
-// ---------------- LOOP ----------------
 void loop() {
   unsigned long ahora = millis();
 
@@ -367,28 +332,22 @@ void loop() {
   bool errorSensor = (nivel < 0);
 
   int perilla = map(analogRead(PIN_PERILLA), 0, 4095, 0, 100);
-  bool modoParada = (perilla < 10);   // perilla casi en cero = valvula cerrada
+  bool modoParada = (perilla < 10);
   int nivelMaximo = map(constrain(perilla, 10, 100), 10, 100, 50, 95);
 
   int aguaCrudo = analogRead(PIN_AGUA);
   bool fuga = aguaCrudo > UMBRAL_FUGA;
 
 #if USAR_TEMPERATURA
-  // Pide la temperatura cada 3 s sin detener el programa
   if (tempLista && ahora - ultimaTemp > 3000) {
     sensorTemp.requestTemperatures();
     float t = sensorTemp.getTempCByIndex(0);
     if (t > -50.0 && t < 100.0) {
       temperatura = t;
-      ultimoErrorTemp = 0;
     } else {
-      // Sensor desconectado o cable suelto: intenta reconectarlo
-      ultimoErrorTemp = ahora;
-      if (ahora - ultimoReintentoTemp > 5000) {
-        ultimoReintentoTemp = ahora;
-        sensorTemp.begin();
-        Serial.println("DS18B20: lectura invalida, reintentando...");
-      }
+      ultimoReintentoTemp = ahora;
+      sensorTemp.begin();
+      Serial.println("DS18B20: lectura invalida, reintentando...");
     }
     ultimaTemp = ahora;
   }
@@ -396,7 +355,6 @@ void loop() {
   bool tempAlta = USAR_TEMPERATURA && temperatura > TEMP_ALTA;
 
   // 2. REVISAR FALLAS
-  // Solo se revisa el sonido despues de un margen de llenado
   if (BLOQUEAR_SIN_SONIDO && bombaOn &&
       ahora - inicioBomba > TIEMPO_LLENADO &&
       ahora - ultimoSonido > TIEMPO_SIN_SONIDO) {
@@ -405,38 +363,33 @@ void loop() {
     Serial.println("FALLA: la bomba lleva rato prendida y no se escucha agua.");
   }
   if (fallaSuministro && ahora - momentoFalla > ESPERA_REINTENTO) {
-    fallaSuministro = false;   // vuelve a intentar
+    fallaSuministro = false;
   }
 
   bool alarma = fuga || fallaSuministro || errorSensor || tempAlta;
 
-  // 3. DECIDIR (control ON/OFF con histeresis)
-  // Valvula simulada: cerrada en modo parada o si hay fuga
+  // 3. DECIDIR
   bool valvulaCerrada = modoParada || fuga;
 
-  // Arranque suave: para prender la bomba el servo y el motor deben estar quietos
   bool quietoServo = !servoConectado || (ahora - servoMovido > 500);
   bool quietoMotor = (ahora - ultimaActividadMotor > ESPERA_ANTES_BOMBA);
   bool descansoOk = (ahora - ultimoApagadoBomba > PAUSA_TRAS_APAGAR);
 
-  // LÓGICA DE CONTROL CON PROTECCIONES
+  // LOGICA DE CONTROL CON PROTECCIONES
   if (valvulaCerrada || fallaSuministro || errorSensor) {
-    // EMERGENCIA: Cierra válvula y apaga bomba inmediatamente
     ponerBomba(false);
   }
   else if (bombaOn && nivel >= nivelMaximo) {
-    // Tanque lleno: Apaga la bomba
     ponerBomba(false);
   }
   else if (!bombaOn && nivel < NIVEL_MINIMO && quietoServo && quietoMotor && descansoOk) {
-    // Tanque bajo y todo quieto: Prende la bomba (con protección de debounce)
     ponerBomba(true);
   }
 
-  // Si la bomba está prendida pero no sube nivel en 2 minutos = problema
+  // Si la bomba esta prendida pero no sube nivel en 2 minutos = problema
   if (bombaOn && ahora - inicioBomba > 120000 && nivel < 10) {
-    Serial.println("ADVERTENCIA: Bomba prendida pero nivel sigue bajo. Revisá manguera/bomba");
-    ponerBomba(false);  // Apaga por seguridad
+    Serial.println("ADVERTENCIA: Bomba prendida pero nivel sigue bajo");
+    ponerBomba(false);
   }
 
   // El servo muestra la posicion de la valvula
@@ -449,9 +402,9 @@ void loop() {
     if (parpadeo) tone(PIN_BUZZER, 2700); else noTone(PIN_BUZZER);
   } else {
     noTone(PIN_BUZZER);
-    if (bombaOn)          semaforo(0, 1, 0);          // llenando
-    else if (modoParada)  semaforo(0, parpadeo, 0);   // valvula cerrada
-    else                  semaforo(0, 0, 1);          // normal
+    if (bombaOn)          semaforo(0, 1, 0);
+    else if (modoParada)  semaforo(0, parpadeo, 0);
+    else                  semaforo(0, 0, 1);
   }
 
   if (!errorSensor) moverAguja(nivel);
@@ -479,9 +432,8 @@ void loop() {
                 distanciaUltima, aguaCrudo, perilla, nivelMaximo, valvulaCerrada);
   }
 
-  // 7. REVISAR WIFI CADA 10 SEGUNDOS (se reconecta solo)
+  // 7. REVISAR WIFI CADA 10 SEGUNDOS
   revisarWiFi(false);
 
-  // Bien rapido: mientras antes se complete la lectura, antes se prende la bomba
   delay(15);
 }
