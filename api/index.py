@@ -243,6 +243,18 @@ def recibir():
 
 @app.route("/datos.json")
 def datos_json():
+    # Generar datos sintéticos si no hay suficientes
+    con = base_de_datos()
+    count = con.execute("SELECT COUNT(*) FROM lecturas").fetchone()[0]
+
+    if count < 50:  # Si hay menos de 50 registros, generar más
+        sim = Simulador()
+        for _ in range(50):
+            fila = sim.paso()
+            guardar(fila)
+
+    con.close()
+
     horas = request.args.get("horas", type=float, default=3)
     desde = (datetime.now() - timedelta(hours=horas)).strftime("%Y-%m-%d %H:%M:%S")
     con = base_de_datos()
