@@ -1,0 +1,47 @@
+name: Enviar datos a ThingSpeak cada 10 minutos
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'  # Cada 10 minutos
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+      - uses: actions/setup-python@v2
+        with:
+          python-version: 3.9
+
+      - name: Instalar dependencias
+        run: pip install requests
+
+      - name: Enviar datos a ThingSpeak
+        run: |
+          python3 << 'EOF'
+          import requests
+          import random
+
+          API_KEY = "9USO9TH7V9YKSEZS"
+          URL = "http://api.thingspeak.com/update"
+
+          nivel = random.uniform(10, 90)
+          bomba = random.choice([0, 1])
+          fuga = random.choice([0, 1])
+          sonido = int(bomba and random.random() < 0.8)
+          temp = random.uniform(18, 28)
+          alarma = int(fuga)
+
+          params = {
+              "api_key": API_KEY,
+              "field1": f"{nivel:.1f}",
+              "field2": bomba,
+              "field3": fuga,
+              "field4": sonido,
+              "field5": f"{temp:.1f}",
+              "field6": alarma
+          }
+
+          r = requests.get(URL, params=params)
+          print(f"Status: {r.status_code} - Nivel: {nivel:.0f}% | Bomba: {'ON' if bomba else 'OFF'}")
+          EOF
