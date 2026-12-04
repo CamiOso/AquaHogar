@@ -243,43 +243,31 @@ def recibir():
 
 @app.route("/datos.json")
 def datos_json():
-    # Generar datos sintéticos si no hay suficientes
-    con = base_de_datos()
-    count = con.execute("SELECT COUNT(*) FROM lecturas").fetchone()[0]
-
-    if count < 50:  # Si hay menos de 50 registros, generar más
-        sim = Simulador()
-        for _ in range(50):
-            fila = sim.paso()
-            guardar(fila)
-
-    con.close()
-
-    horas = request.args.get("horas", type=float, default=3)
-    desde = (datetime.now() - timedelta(hours=horas)).strftime("%Y-%m-%d %H:%M:%S")
-    con = base_de_datos()
-    con.row_factory = sqlite3.Row
-    filas = con.execute(
-        "SELECT * FROM lecturas WHERE fecha >= ? ORDER BY id", (desde,)).fetchall()
-    con.close()
-
-    # Mantiene el formato de ThingSpeak (la pagina lo entiende) y agrega los crudos
+    # Generar datos sintéticos EN MEMORIA (Vercel no soporta archivos persistentes)
+    sim = Simulador()
     feeds = []
-    for i, f in enumerate(filas):
+
+    ahora_time = datetime.now()
+    for i in range(50):
+        fila = sim.paso()
+        fecha = (ahora_time - timedelta(seconds=20*(50-i))).strftime("%Y-%m-%d %H:%M:%S")
+
         feeds.append({
-            "created_at": f["fecha"],
+            "created_at": fecha,
             "entry_id": i + 1,
-            "field1": "" if f["nivel"] is None else f"{f['nivel']:.1f}",
-            "field2": f["bomba"], "field3": f["fuga"], "field4": f["sonido"],
-            "field5": "" if f["temp"] is None else f"{f['temp']:.1f}",
-            "field6": f["alarma"],
-            "distancia": None if f["distancia"] is None else round(f["distancia"], 1),
-            "agua_crudo": f["agua_crudo"],
-            "sonido_crudo": f["sonido_crudo"],
-            "perilla": f["perilla"],
-            "nivel_maximo": f["nivel_maximo"],
-            "valvula": f["valvula"],
-            "origen": f["origen"],
+            "field1": f"{fila['nivel']:.1f}",
+            "field2": fila["bomba"],
+            "field3": fila["fuga"],
+            "field4": fila["sonido"],
+            "field5": f"{fila['temp']:.1f}",
+            "field6": fila["alarma"],
+            "distancia": round(fila.get("distancia", 10), 1),
+            "agua_crudo": fila.get("agua_crudo", 200),
+            "sonido_crudo": fila.get("sonido_crudo", 0),
+            "perilla": fila.get("perilla", 70),
+            "nivel_maximo": fila.get("nivel_maximo", 70),
+            "valvula": fila.get("valvula", 0),
+            "origen": "simulador",
         })
 
     return jsonify({
