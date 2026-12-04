@@ -27,7 +27,7 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-BASE = Path(__file__).resolve().parent
+BASE = Path(__file__).resolve().parent.parent  # Sube un nivel en Vercel
 WEB = BASE / "web"
 DB = BASE / "datos.sqlite"
 CONFIG_LOCAL = Path("/tmp/tanque_config_local.js")
